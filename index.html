@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Space Defender - Advanced Logic</title>
+    <style>
+        body { margin: 0; background: #050505; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; color: white; font-family: 'Segoe UI', sans-serif; }
+        canvas { border: 3px solid #333; background: #000; box-shadow: 0 0 20px rgba(50, 205, 50, 0.2); }
+        .ui { position: absolute; top: 20px; text-align: center; width: 100%; pointer-events: none; }
+        .score-box { font-size: 24px; color: #32CD32; font-weight: bold; }
+        #gameOverScreen { display: none; position: absolute; background: rgba(0,0,0,0.9); width: 100%; height: 100%; flex-direction: column; justify-content: center; align-items: center; z-index: 10; }
+        button { padding: 12px 25px; font-size: 18px; cursor: pointer; background: #32CD32; border: none; color: black; font-weight: bold; border-radius: 5px; }
+    </style>
+</head>
+<body>
+    <div id="gameOverScreen">
+        <h1 style="color: #ff4444; font-size: 50px;">GAME OVER</h1>
+        <p id="reasonText" style="font-size: 20px; color: #ccc;"></p >
+        <p id="finalScore" style="font-size: 24px;"></p >
+        <button onclick="resetGame()">RESTART GAME</button>
+    </div>
+
+    <div class="ui">
+        <div class="score-box">Current Score: <span id="scoreText">0</span></div>
+    </div>
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreDisplay = document.getElementById('scoreText');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const finalScoreText = document.getElementById('finalScore');
+        const reasonText = document.getElementById('reasonText');
+
+        canvas.width = 450;
+        canvas.height = 650;
+
+        let score, player, bullets, enemies, powerUps, keys, isGameOver, hasDoubleShot, speedMultiplier, powerUpSpawned;
+
+        function init() {
+            score = 0;
+            isGameOver = false;
+            hasDoubleShot = false;
+            speedMultiplier = 1;
+            powerUpSpawned = false;
+            player = { x: 205, y: 580, w: 40, h: 25, speed: 8 };
+            bullets = [];
+            enemies = [];
+            powerUps = [];
+            keys = {};
+            scoreDisplay.innerText = score;
+            gameOverScreen.style.display = 'none';
+        }
+
+        window.addEventListener('keydown', e => keys[e.code] = true);
+        window.addEventListener('keyup', e => keys[e.code] = false);
+
+        function spawnObjects() {
+            if (isGameOver) return;
+            
+            enemies.push({ 
+                x: Math.random() * (canvas.width - 30), 
+                y: -30, w: 30, h: 30, 
+                speed: (2 + Math.random() * 1.5) * speedMultiplier 
+            });
+
+            if (!powerUpSpawned && score >= 50 && Math.random() > 0.7) {
+                powerUps.push({ x: Math.random() * (canvas.width - 35), y: -35, w: 35, h: 35, speed: 2 * speedMultiplier });
+                powerUpSpawned = true;
+            }
+        }
+        setInterval(spawnObjects, 1000);
+
+        function update() {
+            if (isGameOver) return;
+
+            if (keys['ArrowLeft'] && player.x > 0) player.x -= player.speed;
+            if (keys['ArrowRight'] && player.x < canvas.width - player.w) player.x += player.speed;
+
+            // Power-up ရပြီးရင် အရှိန်ကို တဖြည်းဖြည်း မြှင့်ပေးခြင်း (Progression)
+            if (hasDoubleShot) {
+                speedMultiplier += 0.0005; // Frame တိုင်းမှာ အရှိန် အနည်းငယ်စီ တိုးလာမည်
+            }
+
+            // Shooting
+            if (Date.now() % 150 < 20) {
+                if (hasDoubleShot) {
+                    bullets.push({ x: player.x + 5, y: player.y, w: 4, h: 12 });
+                    bullets.push({ x: player.x + player.w - 9, y: player.y, w: 4, h: 12 });
+                } else {
+                    bullets.push({ x: player.x + (player.w / 2) - 2, y: player.y, w: 4, h: 12 });
+                }
+            }
+
+            bullets.forEach((b, i) => {
+                b.y -= 10;
+                if (b.y < 0) bullets.splice(i, 1);
+            });
+
+            // Enemies Logic
+            enemies.forEach((en, i) => {
+                en.y += en.speed;
+                
+                // ၁။ ကိုယ်ထည်နဲ့ တိုက်မိခြင်း
+                if (rectIntersect(player, en)) endGame("Collision with Enemy!");
+
+                // ၂။ အောက်ခြေသို့ ကျော်သွားခြင်း (Game Over as requested)
+                if (en.y > canvas.height) endGame("An enemy passed through your defense!");
+
+                bullets.forEach((b, bi) => {
+                    if (rectIntersect(b, en)) {
+                        enemies.splice(i, 1);
+                        bullets.splice(bi, 1);
+                        score += 10;
+                        scoreDisplay.innerText = score;
+                    }
+                });
+            });
+
+            // PowerUps (Green 2x) Logic
+            powerUps.forEach((p, i) => {
+                p.y += p.speed;
+                
+                // ကိုယ်ထည်နဲ့ တိုက်မိခြင်း
+                if (rectIntersect(player, p)) endGame("Collision with Power-up block!");
+
+                // အောက်ခြေသို့ ကျော်သွားခြင်း
+                if (p.y > canvas.height) endGame("You missed the Power-up!");
+
+                // ကျည်ဆံနဲ့ ပစ်မိခြင်း
+                bullets.forEach((b, bi) => {
+                    if (rectIntersect(b, p)) {
+                        powerUps.splice(i, 1);
+                        bullets.splice(bi, 1);
+                        hasDoubleShot = true;
+                        speedMultiplier = 1.5; // အစတွင် ၁.၅ ဆဖြင့် စတင်မည်
+                        score += 20;
+                        scoreDisplay.innerText = score;
+                    }
+                });
+            });
+        }
+
+        function rectIntersect(r1, r2) {
+            return r1.x < r2.x + r2.w && r1.x + r1.w > r2.x && r1.y < r2.y + r2.h && r1.y + r1.h > r2.y;
+        }
+
+        function endGame(reason) {
+            isGameOver = true;
+            gameOverScreen.style.display = 'flex';
+            reasonText.innerText = reason;
+            finalScoreText.innerText = "Final Score: " + score;
+        }
+
+        function resetGame() {
+            init();
+        }
+
+        function draw() {
+            if (!isGameOver) {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                // Player
+                ctx.fillStyle = '#00CCFF';
+                ctx.fillRect(player.x, player.y, player.w, player.h);
+
+                // Bullets (Lime Green)
+                ctx.fillStyle = '#32CD32';
+                bullets.forEach(b => ctx.fillRect(b.x, b.y, b.w, b.h));
+
+                // Enemies
+                ctx.fillStyle = '#FF4444';
+                enemies.forEach(en => ctx.fillRect(en.x, en.y, en.w, en.h));
+
+                // PowerUp
+                ctx.fillStyle = '#00FF00';
+                powerUps.forEach(p => {
+                    ctx.fillRect(p.x, p.y, p.w, p.h);
+                    ctx.fillStyle = 'black';
+                    ctx.font = 'bold 16px Arial';
+                    ctx.fillText('2x', p.x + 8, p.y + 22);
+                    ctx.fillStyle = '#00FF00';
+                });
+            }
+            requestAnimationFrame(draw);
+            update();
+        }
+
+        init();
+        draw();
+    </script>
+</body>
+</html>
